@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vimaksh Pixel Lab</title>
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><b>Vimaksh</b><span>/</span>Pixel Lab</div>
+  <nav class="modes" role="tablist" aria-label="Mode">
+    <button role="tab" data-mode="field">Pixel &amp; gradient</button>
+    <button role="tab" data-mode="image">Image → pixels</button>
+  </nav>
+  <div class="hist"><button id="undo" title="Undo (Ctrl+Z)">↶ Undo</button><button id="redo" title="Redo (Ctrl+Shift+Z)">Redo ↷</button></div>
+</header>
+<main class="app">
+  <aside class="left" id="left"></aside>
+  <section class="stage">
+    <div class="bar">
+      <div class="zoom" id="zoom"></div>
+      <label class="chk"><input type="checkbox" id="checker" checked> Checkerboard</label>
+      <label class="chk" id="compareWrap"><input type="checkbox" id="compare"> Show original</label>
+      <span class="info" id="info"></span>
+    </div>
+    <div class="view" id="view">
+      <div class="drop" id="drop">Drop an image here</div>
+      <div class="frames" id="frames"><canvas id="out"></canvas></div>
+    </div>
+  </section>
+  <aside class="right" id="right"></aside>
+</main>
+<div class="modal" id="vary" hidden>
+  <div class="sheet">
+    <div class="sheet-h"><b>Variations</b><span id="varyHint"></span><div class="sp"></div><select id="varyKind"></select><button id="varyMore">New set</button><button id="varyClose">Close</button></div>
+    <div class="grid" id="varyGrid"></div>
+  </div>
+</div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
