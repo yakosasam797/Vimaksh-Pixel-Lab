@@ -4,10 +4,10 @@ import { normalize } from './schema.js';
 const KEY = 'vimaksh-pixel-lab:state';
 const listeners = new Set(), H = { past: [], future: [], last: null };
 const load = () => { try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) return s; } catch {} return {}; };
-const init = load();
+const init = load(), MODES = ['field', 'image', 'icons'];
 
 export const store = {
-  s: { mode: init.mode === 'image' ? 'image' : 'field', field: normalize('field', init.field), image: normalize('image', init.image) },
+  s: { mode: MODES.includes(init.mode) ? init.mode : 'field', ...Object.fromEntries(MODES.map(m => [m, normalize(m, init[m])])) },
   get v() { return this.s[this.s.mode]; },
   set(key, value) { this.s[this.s.mode][key] = value; emit(); },
   patch(obj, { record = true } = {}) { Object.assign(this.s[this.s.mode], obj); this.s[this.s.mode] = normalize(this.s.mode, this.s[this.s.mode]); emit(); if (record) this.commit(); },
@@ -25,6 +25,6 @@ export const store = {
   on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
 };
 H.last = JSON.stringify(store.s);
-function restore() { const o = JSON.parse(H.last); store.s = { mode: o.mode, field: normalize('field', o.field), image: normalize('image', o.image) }; save(); emit(); }
+function restore() { const o = JSON.parse(H.last); store.s = { mode: o.mode, ...Object.fromEntries(MODES.map(m => [m, normalize(m, o[m])])) }; save(); emit(); }
 function save() { try { localStorage.setItem(KEY, H.last); } catch {} }
 function emit() { for (const f of listeners) f(store.s); }

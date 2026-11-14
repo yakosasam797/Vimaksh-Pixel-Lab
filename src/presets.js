@@ -30,6 +30,17 @@ export const BUILTIN = {
   },
 };
 
+BUILTIN.icons = {
+  'Electric blue (clear)': {},
+  'Night on mist': { color: '#15172B', transparent: false, bg: '#E2E6F6' },
+  'Ink on paper (site)': { color: '#2C1412', transparent: false, bg: SITE.paper },
+  'Coral shadow': { color: SITE.night, shadow: true, shadowColor: SITE.coral, shadowX: 1, shadowY: 1, transparent: false, bg: SITE.paper },
+  'Dithered blues': { color: '#1A18FF', fill: 'dither', fillColor: '#7C8DFF', ditherAmount: .5, transparent: false, bg: '#DDE4FF' },
+  'Bold red': { color: SITE.red, weight: 'bold' },
+  'Night mode': { color: '#DDE4FF', shadow: true, shadowColor: '#2D36FF', transparent: false, bg: SITE.night },
+  'Heat tile': { color: '#FFFFFF', fill: 'solid', fillColor: SITE.coral, transparent: false, bg: SITE.red, pad: 2 },
+};
+
 const key = mode => 'vimaksh-pixel-lab:presets:' + mode;
 export const userPresets = mode => { try { return JSON.parse(localStorage.getItem(key(mode))) || {}; } catch { return {}; } };
 export const saveUserPreset = (mode, name, v) => { const u = userPresets(mode); u[name] = v; localStorage.setItem(key(mode), JSON.stringify(u)); };

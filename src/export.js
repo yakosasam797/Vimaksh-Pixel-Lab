@@ -3,6 +3,8 @@ import coreSrc from './engine/core.js?raw';
 import fieldSrc from './engine/field.js?raw';
 import { renderField } from './engine/field.js';
 import { renderImage } from './engine/image.js';
+import { renderIcon, renderSheet, spriteSVG } from './engine/icons.js';
+const renderIcons = (S, scale) => (S.view === 'sheet' ? renderSheet(S, scale) : renderIcon(S, S.icon, scale));
 
 export const stamp = () => new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
 export function download(blob, name) {
@@ -12,8 +14,9 @@ export function download(blob, name) {
 const slug = s => (s || 'graphic').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'graphic';
 
 export function exportPNG(mode, S, img, scale, name) {
-  const r = mode === 'field' ? renderField(S, scale) : renderImage(img, S, scale);
-  r.canvas.toBlob(b => download(b, `vimaksh-${slug(name)}-${r.W}x${r.H}.png`), 'image/png');
+  const r = mode === 'field' ? renderField(S, scale) : mode === 'icons' ? renderIcons(S, scale) : renderImage(img, S, scale);
+  const what = mode === 'icons' ? (S.view === 'sheet' ? 'icon-set' : 'icon-' + S.icon) : name;
+  r.canvas.toBlob(b => download(b, `vimaksh-${slug(what)}-${r.W}x${r.H}.png`), 'image/png');
 }
 
 /** Rows of same-coloured cells merged into single rects, grouped by colour: small, exact SVG. */
@@ -25,6 +28,11 @@ function cellRects(cells, cw, ch, cell) {
 
 export function exportSVG(mode, S, img, name) {
   let svg;
+  if (mode === 'icons') {
+    const r = renderIcons(S, 1), what = S.view === 'sheet' ? 'icon-set' : 'icon-' + S.icon;
+    svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${r.W}" height="${r.H}" viewBox="0 0 ${r.W} ${r.H}" shape-rendering="crispEdges">\n${cellRects(r.cells, r.gw, r.gh, r.cell)}\n</svg>`;
+    return download(new Blob([svg], { type: 'image/svg+xml' }), `vimaksh-${slug(what)}.svg`);
+  }
   if (mode === 'image') {
     const r = renderImage(img, S, 1);
     svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${r.W}" height="${r.H}" viewBox="0 0 ${r.W} ${r.H}" shape-rendering="crispEdges">\n${cellRects(r.cells, r.gw, r.gh, r.cell)}\n</svg>`;
@@ -47,6 +55,9 @@ export function exportSVG(mode, S, img, name) {
   }
   download(new Blob([svg], { type: 'image/svg+xml' }), `vimaksh-${slug(name)}.svg`);
 }
+
+/** Every icon as an SVG <symbol> in one file: put it in the page, then <svg><use href="#vx-home"/></svg>. */
+export function exportSprite(S) { download(new Blob([spriteSVG(S)], { type: 'image/svg+xml' }), 'vimaksh-icons-sprite.svg'); }
 
 export function exportJSON(mode, S, name) {
   download(new Blob([JSON.stringify({ app: 'vimaksh-pixel-lab', mode, name, settings: S }, null, 2)], { type: 'application/json' }), `vimaksh-${slug(name)}.json`);

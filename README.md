@@ -17,7 +17,14 @@ A local design tool for the website's 2D graphic elements: the **heat gradient**
 let it pick colours from the image, plus Bayer or Floyd–Steinberg dithering, background removal, outline and the
 site's pixel band.
 
-Both modes have presets (the "(site)" ones reproduce graphics on the website today, with the same seeds), your own
+**Icons**: a 27-icon pixel set (12 × 12 squares, one-square stroke) in the Vimaksh identity: home, chart, user,
+heart, search, lock, shield, calendar, database, mail, circle, clock, file, folder, copy, cloud, check, close, focus,
+grid, arrow, the "> <" mark, chat, play, download, bell and wave. Recolour with brand swatches, make the stroke bold,
+fill the inside (solid or dithered), add a pixel shadow, or draw on any icon square by square. **New** and
+**Duplicate** make your own icons. Export one icon or the whole set as PNG/SVG, or every icon as an SVG sprite for the
+site (`<svg><use href="#vx-home"/></svg>`). Presets here only change the style, so your drawings are kept.
+
+All modes have presets (the "(site)" ones reproduce graphics on the website today, with the same seeds), your own
 saved presets, **12 variations** at a click, undo/redo (Ctrl+Z / Ctrl+Shift+Z), and everything is kept in the browser.
 
 ## Export
