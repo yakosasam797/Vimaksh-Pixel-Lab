@@ -24,6 +24,16 @@ fill the inside (solid or dithered), add a pixel shadow, or draw on any icon squ
 **Duplicate** make your own icons. Export one icon or the whole set as PNG/SVG, or every icon as an SVG sprite for the
 site (`<svg><use href="#vx-home"/></svg>`). Presets here only change the style, so your drawings are kept.
 
+**Hero scene**: the work.vimaksh.in hero as an editable graphic, for social banners and posters: the flowing field
+of `> <` chevrons, the Vimaksh mark built from the same squares (it assembles pixel by pixel), the paper, pattern and
+grain, and an optional label and headline (`<` and `>` turn red). The preview animates: **Pause** freezes the frame
+(exports use it) and **Rebuild mark** replays the assembly. Presets for the website hero (light and dark), LinkedIn
+profile and company page, X header, a 9:16 story, pattern only and mark only. Exports PNG/JPG/WebP at 1×–4× and a
+**video** (WebM, starting with the mark building). Big designs record a little smaller (up to about 2.6 megapixels),
+because the browser's recorder can't keep up beyond that and would write an empty file. The engine
+(`src/engine/hero.js`), controls (`src/hero-schema.js`) and presets (`src/hero-presets.js`) come from
+`hero-scene-kit`; at frame 12 the "Website hero (site, light)" preset is pixel-identical to the kit's own render.
+
 All modes have presets (the "(site)" ones reproduce graphics on the website today, with the same seeds), your own
 saved presets, **12 variations** at a click, undo/redo (Ctrl+Z / Ctrl+Shift+Z), and everything is kept in the browser.
 

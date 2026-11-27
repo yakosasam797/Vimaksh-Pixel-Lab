@@ -1,6 +1,7 @@
 // Built-in presets. The "(site)" ones reproduce graphics that are on the Vimaksh website today, with the same seeds.
 // Each preset is partial: anything left out uses the default from schema.js.
 import { PALETTES, SITE, mix } from './engine/core.js';
+import { HERO_PRESETS } from './hero-presets.js';
 
 const ERP = SITE.erp, B = PALETTES.blues.colors;
 export const BUILTIN = {
@@ -40,6 +41,9 @@ BUILTIN.icons = {
   'Night mode': { color: '#DDE4FF', shadow: true, shadowColor: '#2D36FF', transparent: false, bg: SITE.night },
   'Heat tile': { color: '#FFFFFF', fill: 'solid', fillColor: SITE.coral, transparent: false, bg: SITE.red, pad: 2 },
 };
+
+// Hero scene (work.vimaksh.in hero): presets from hero-scene-kit.
+BUILTIN.hero = HERO_PRESETS;
 
 const key = mode => 'vimaksh-pixel-lab:presets:' + mode;
 export const userPresets = mode => { try { return JSON.parse(localStorage.getItem(key(mode))) || {}; } catch { return {}; } };

@@ -4,6 +4,7 @@ import fieldSrc from './engine/field.js?raw';
 import { renderField } from './engine/field.js';
 import { renderImage } from './engine/image.js';
 import { renderIcon, renderSheet, spriteSVG } from './engine/icons.js';
+import { renderHero } from './engine/hero.js';
 const renderIcons = (S, scale) => (S.view === 'sheet' ? renderSheet(S, scale) : renderIcon(S, S.icon, scale));
 
 export const stamp = () => new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
@@ -16,8 +17,8 @@ const slug = s => (s || 'graphic').toLowerCase().replace(/[^a-z0-9]+/g, '-').rep
 /** PNG, JPG or WebP at 1×–4×. JPG has no transparency, so a clear background becomes the design's background
  *  colour (or white). */
 export function exportRaster(mode, S, img, scale, name, fmt = 'png') {
-  const r = mode === 'field' ? renderField(S, scale) : mode === 'icons' ? renderIcons(S, scale) : renderImage(img, S, scale);
-  const what = mode === 'icons' ? (S.view === 'sheet' ? 'icon-set' : 'icon-' + S.icon) : name;
+  const r = mode === 'field' ? renderField(S, scale) : mode === 'icons' ? renderIcons(S, scale) : mode === 'hero' ? renderHero(S, scale) : renderImage(img, S, scale);
+  const what = mode === 'icons' ? (S.view === 'sheet' ? 'icon-set' : 'icon-' + S.icon) : mode === 'hero' ? 'hero-' + name : name;
   let c = r.canvas;
   if (fmt === 'jpg') {
     c = Object.assign(document.createElement('canvas'), { width: r.canvas.width, height: r.canvas.height });
@@ -98,4 +99,51 @@ export function mountGraphic(canvas, settings = SETTINGS) {
 }
 `;
   download(new Blob([js], { type: 'text/javascript' }), `vimaksh-${slug(name)}.js`);
+}
+
+
+// ----- Hero scene video ---------------------------------------------------------------------------------------------
+// WebM at 30 fps, starting with the mark building (recorder from hero-scene-kit/editor.js). The browser's recorder
+// works in real time, and at large sizes it can't keep up and writes an empty file, so the size is capped at
+// VIDEO_MAX_PX, and an empty result is retried once smaller.
+export const VIDEO_MAX_PX = 2.6e6;
+/** The scale a video will actually record at: S.videoScale, or less for big designs. */
+export const videoScaleFor = S => Math.min(S.videoScale || 2, Math.sqrt(VIDEO_MAX_PX / (S.width * S.height)));
+
+function recordOnce(S, k, startTime, onProgress) {
+  return new Promise((resolve, reject) => {
+    const even = v => Math.max(2, Math.round(v / 2) * 2);   // encoders want even sizes
+    const c = Object.assign(document.createElement('canvas'), { width: even(S.width * k), height: even(S.height * k) });
+    const sk = c.width / S.width;
+    const type = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
+    if (!type) return reject(new Error('This browser cannot record WebM video. Try Chrome or Edge.'));
+    const rec = new MediaRecorder(c.captureStream(30), { mimeType: type, videoBitsPerSecond: 12e6 }), chunks = [];
+    rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+    rec.onerror = e => reject(e.error || new Error('Recording failed'));
+    rec.onstop = () => resolve({ blob: new Blob(chunks, { type: 'video/webm' }), W: c.width, H: c.height });
+    const frame = (e, reveal) => renderHero(S, sk, { canvas: c, time: startTime + e * S.speed, reveal });
+    frame(0, 0);
+    rec.start(500);
+    let t0 = 0;
+    const tick = now => {
+      if (!t0) t0 = now;
+      const e = (now - t0) / 1000, build = Math.min(1, e / S.buildTime);
+      frame(e, S.reveal * (1 - Math.pow(1 - build, 3)));
+      onProgress(Math.min(1, e / S.videoSeconds));
+      if (e < S.videoSeconds) requestAnimationFrame(tick); else setTimeout(() => rec.stop(), 120);
+    };
+    setTimeout(() => requestAnimationFrame(tick), 300);   // let the encoder start before the build begins
+  });
+}
+
+/** Record and download the video. onProgress(0..1). Resolves with { W, H }. */
+export async function exportVideo(S, startTime, name, onProgress = () => {}) {
+  if (!window.MediaRecorder) throw new Error('This browser cannot record video. Try Chrome or Edge.');
+  let k = videoScaleFor(S);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const r = await recordOnce(S, k, startTime, onProgress);
+    if (r.blob.size > 4000) { download(r.blob, `vimaksh-hero-${slug(name)}-${r.W}x${r.H}.webm`); return r; }
+    k *= .75;   // the recorder wrote nothing: try again smaller
+  }
+  throw new Error('The browser could not record this video. Try a smaller size or a shorter video.');
 }

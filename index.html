@@ -9,11 +9,12 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand"><b>Vimaksh</b><span>/</span>Pixel Lab</div>
+  <div class="brand"><canvas id="brandMark" role="img" aria-label="Vimaksh" title="Vimaksh"></canvas><span>/</span>Pixel Lab</div>
   <nav class="modes" role="tablist" aria-label="Mode">
     <button role="tab" data-mode="field">Pixel &amp; gradient</button>
     <button role="tab" data-mode="image">Image → pixels</button>
     <button role="tab" data-mode="icons">Icons</button>
+    <button role="tab" data-mode="hero">Hero scene</button>
   </nav>
   <div class="actions">
     <button id="undo" class="icon" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
@@ -36,6 +37,8 @@
       <span class="sep"></span>
       <button class="tog on" id="checker" title="Show transparency as a checkerboard">▦</button>
       <button class="tog" id="compare" title="Show the original image next to the result">Original</button>
+      <button class="tog hero-only" id="heroPlay" title="Pause on this frame">❚❚ Pause</button>
+      <button class="tog hero-only" id="heroRebuild" title="Build the mark again, pixel by pixel">↻ Rebuild mark</button>
       <span class="sep"></span>
       <span class="info" id="info"></span>
     </div>

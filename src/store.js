@@ -1,10 +1,10 @@
-// One state object for the whole app: { mode, field, image }. Undo/redo snapshots it; it is saved in this browser.
+// One state object for the whole app: { mode, field, image, icons, hero }. Undo/redo snapshots it; it is saved in this browser.
 import { normalize } from './schema.js';
 
 const KEY = 'vimaksh-pixel-lab:state';
 const listeners = new Set(), H = { past: [], future: [], last: null };
 const load = () => { try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) return s; } catch {} return {}; };
-const init = load(), MODES = ['field', 'image', 'icons'];
+const init = load(), MODES = ['field', 'image', 'icons', 'hero'];
 
 export const store = {
   s: { mode: MODES.includes(init.mode) ? init.mode : 'field', ...Object.fromEntries(MODES.map(m => [m, normalize(m, init[m])])) },

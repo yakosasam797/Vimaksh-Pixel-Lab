@@ -6,6 +6,7 @@
 // `half: true` puts two controls on one row.
 import { PALETTES, SITE } from './engine/core.js';
 import { ICONS, N as ICON_N } from './engine/icons.js';
+import { HERO } from './hero-schema.js';
 
 const PAL_OPTS = Object.entries(PALETTES).map(([k, p]) => [k, p.name]);
 const DITHER = [['clumped', 'Clumped'], ['noise', 'Noise'], ['bayer4', 'Bayer 4×4'], ['bayer8', 'Bayer 8×8'], ['none', 'Hard edge']];
@@ -139,10 +140,12 @@ export const ICON = [
   ] },
 ];
 
-export const SCHEMAS = { field: FIELD, image: IMAGE, icons: ICON };
+export const SCHEMAS = { field: FIELD, image: IMAGE, icons: ICON, hero: HERO };
 
 export function defaults(mode) {
-  const o = {}; for (const g of SCHEMAS[mode]) for (const c of g.controls) if ('def' in c) o[c.key] = Array.isArray(c.def) ? [...c.def] : c.def; return o;
+  // Colours lower-case, the same as normalize() stores them, so a preset never looks "(edited)" just from letter case.
+  const lc = x => (typeof x === 'string' && HEX.test(x) ? x.toLowerCase() : x);
+  const o = {}; for (const g of SCHEMAS[mode]) for (const c of g.controls) if ('def' in c) o[c.key] = Array.isArray(c.def) ? c.def.map(lc) : lc(c.def); return o;
 }
 const HEX = /^#[0-9a-f]{6}$/i;
 /** Fill a partial settings object with defaults and clamp it, so presets, imports and old saves are always valid. */
@@ -156,6 +159,7 @@ export function normalize(mode, p = {}) {
     else if (c.type === 'select' || c.type === 'palettePick') { if (c.options.some(([k]) => k === v)) o[c.key] = v; }
     else if (c.type === 'seed') { if (Number.isInteger(v)) o[c.key] = v; }
     else if (c.type === 'edits') { o.edits = {}; if (v && typeof v === 'object') for (const [n, r] of Object.entries(v)) if (/^[\w -]{1,40}$/.test(n) && Array.isArray(r) && r.length === ICON_N && r.every(x => typeof x === 'string' && x.length === ICON_N && /^[#.]+$/.test(x))) o.edits[n] = r; }
+    else if (c.type === 'text' || c.type === 'textarea') { if (typeof v === 'string') o[c.key] = v.slice(0, c.type === 'text' ? 200 : 2000); }
     else if (c.type === 'iconPick') { if (typeof v === 'string') o[c.key] = v; }
     else if (typeof v === 'number' && isFinite(v)) o[c.key] = Math.min(c.max, Math.max(c.min, v));
   }

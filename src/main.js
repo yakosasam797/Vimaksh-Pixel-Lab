@@ -7,7 +7,8 @@ import { PALETTES } from './engine/core.js';
 import { renderField } from './engine/field.js';
 import { renderImage } from './engine/image.js';
 import { swatch, parseHex } from './picker.js';
-import { exportRaster, exportSVG, exportJSON, exportCode, exportSprite } from './export.js';
+import { exportRaster, exportSVG, exportJSON, exportCode, exportSprite, exportVideo, videoScaleFor } from './export.js';
+import { renderHero, mountHero, loadHeroFonts, MARK, MARK_BOX } from './engine/hero.js';
 import { renderIcon, renderSheet, rowsOf, allNames, ICONS, blank, N as ICON_N } from './engine/icons.js';
 
 const $ = id => document.getElementById(id);
@@ -17,6 +18,7 @@ const fmt = (c, v) => (c.step >= 1 ? String(Math.round(v)) : (+v).toFixed(Math.m
 const toast = msg => { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 1800); };
 let presetName = LS('preset') || { field: 'Footer band (site)', image: 'Site style, auto colours' };
 presetName.icons ??= 'Electric blue (clear)';
+presetName.hero ??= 'Website hero (site, light)';
 const WORK = ['edits', 'icon', 'view'];
 /** In Icons mode a preset is a style: keep the drawings, the open icon and the view. */
 const keepWork = cfg => (store.s.mode === 'icons' ? { ...cfg, ...Object.fromEntries(WORK.map(k => [k, store.v[k]])) } : cfg);
@@ -61,6 +63,11 @@ function render() {
     const area = S.width * S.height, sc = area > 2.6e6 ? Math.sqrt(2.6e6 / area) : 1;   // keep huge canvases responsive
     r = renderField(S, sc); r.logicalW = S.width; r.logicalH = S.height;
     if (sc < 1) note = ` · preview ${Math.round(sc * 100)} %`;
+  } else if (mode === 'hero') {
+    // The hero animates: its own loop (heroLive) draws into the preview canvas every frame. Here only size it.
+    last = { logicalW: S.width, logicalH: S.height, W: S.width, H: S.height };
+    $('info').textContent = `${S.width} × ${S.height} px · ${heroRecording ? 'recording video…' : heroPlaying ? 'live' : 'paused at frame ' + (+S.time).toFixed(2)}`;
+    out.style.cursor = ''; orig.remove(); applyZoom(); return;
   } else if (mode === 'icons') {
     r = S.view === 'sheet' ? renderSheet(S, 1) : renderIcon(S, S.icon, 1);
     const k = S.view === 'sheet' ? 1 : Math.max(1, Math.round(28 / S.cell));   // a single icon is shown big enough to draw on
@@ -103,7 +110,7 @@ function buildPresetBar() {
   bar.textContent = '';
   const sel = el('select', { title: 'Start from a preset', onchange: () => {
     const [k, ...rest] = sel.value.split(':'), n = rest.join(':'), cfg = k === 'b' ? BUILTIN[mode][n] : userPresets(mode)[n];
-    if (cfg) { setPresetName(n); store.apply(keepWork(cfg)); buildPresetBar(); }
+    if (cfg) { setPresetName(n); store.apply(keepWork(cfg)); buildPresetBar(); heroRestart(); }
   } },
   el('option', { value: '', textContent: cur ? cur : 'Custom design', disabled: true, hidden: !!(cur && (BUILTIN[mode][cur] || users[cur])) }),
   el('optgroup', { label: 'Presets' }, Object.keys(BUILTIN[mode]).map(n => el('option', { value: 'b:' + n, textContent: n }))),
@@ -114,7 +121,7 @@ function buildPresetBar() {
     saveUserPreset(mode, n.trim(), mode === 'icons' ? Object.fromEntries(Object.entries(store.v).filter(([k]) => !WORK.includes(k))) : structuredClone(store.v)); setPresetName(n.trim()); buildPresetBar(); toast('Saved as “' + n.trim() + '”');
   } });
   const del = users[cur] && el('button', { className: 'icon', textContent: '🗑', title: 'Delete this saved preset', onclick: () => { if (confirm(`Delete “${cur}”?`)) { deleteUserPreset(mode, cur); setPresetName(''); buildPresetBar(); } } });
-  const reset = el('button', { className: 'icon', textContent: '↺', title: 'Start over (defaults)', onclick: () => { setPresetName(''); store.apply(keepWork({})); buildPresetBar(); } });
+  const reset = el('button', { className: 'icon', textContent: '↺', title: 'Start over (defaults)', onclick: () => { setPresetName(''); store.apply(keepWork({})); buildPresetBar(); heroRestart(); } });
   bar.append(...[sel, save, del, reset].filter(Boolean));
   // Mark the preset as edited once you change anything, so it's clear the design is no longer the preset.
   const opt = sel.selectedOptions[0], base = BUILTIN[mode][cur] ?? users[cur];
@@ -164,6 +171,11 @@ function control(c, DEF) {
       const r0 = refresh; refresh = () => { r0(); sw.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.col === store.v[c.key])); };
       body = [body, sw];
     }
+  } else if (c.type === 'text' || c.type === 'textarea') {
+    // Typing applies live; one undo step per edit (saved when you leave the box).
+    const inp = el(c.type === 'text' ? 'input' : 'textarea', { className: 'txt', spellcheck: true, rows: 3, oninput: () => store.set(c.key, inp.value), onchange: () => store.commit() });
+    refresh = () => { if (document.activeElement !== inp) inp.value = store.v[c.key]; };
+    body = [el('div', { className: 'lbl' }, name), inp];
   } else if (c.type === 'toggle') {
     const box = el('input', { type: 'checkbox', onchange: () => commit(box.checked) });
     refresh = () => { box.checked = store.v[c.key]; };
@@ -296,22 +308,26 @@ function buildBody() {
 const pop = $('exportPop'), exportBtn = $('exportBtn');
 // Figma-style: a list of [scale] [format] rows and one Export button that downloads them all.
 const FORMATS = [['png', 'PNG'], ['jpg', 'JPG'], ['webp', 'WEBP'], ['svg', 'SVG']];
-let exportRows = LS('exportRows') || [{ s: 2, f: 'png' }];
+// Rows are kept per mode (the hero has no SVG). Older saves were one list for every mode.
+let exportSets = (() => { const v = LS('exportRows'); return Array.isArray(v) ? { field: v, image: v, icons: v } : v || {}; })();
 function buildExport() {
-  const mode = store.s.mode, name = () => presetName[mode] || 'custom', S = () => store.v;
+  const mode = store.s.mode, name = () => presetName[mode] || 'custom', S = () => (mode === 'hero' ? { ...store.v, time: heroTime() } : store.v);
+  const formats = mode === 'hero' ? FORMATS.filter(([k]) => k !== 'svg') : FORMATS;
+  const exportRows = exportSets[mode] = (exportSets[mode] || [{ s: 2, f: 'png' }]).filter(r => formats.some(([k]) => k === r.f));
+  if (!exportRows.length) exportRows.push({ s: 2, f: 'png' });
   const once = (fn, msg) => () => { try { fn(); toast(msg); } catch (e) { alert('Export failed: ' + e.message); } closePop(); };
   const imp = el('input', { type: 'file', accept: 'application/json,.json', hidden: true, onchange: async () => {
     const f = imp.files[0]; imp.value = ''; if (!f) return;
-    try { const j = JSON.parse(await f.text()); const m = ['image', 'field', 'icons'].includes(j.mode) ? j.mode : store.s.mode; if (m !== store.s.mode) store.setMode(m); setPresetName(j.name || f.name.replace(/\.json$/, '')); store.apply(j.settings ?? j); buildPresetBar(); toast('Settings loaded'); }
+    try { const j = JSON.parse(await f.text()); const m = ['image', 'field', 'icons', 'hero'].includes(j.mode) ? j.mode : store.s.mode; if (m !== store.s.mode) store.setMode(m); setPresetName(j.name || f.name.replace(/\.json$/, '')); store.apply(j.settings ?? j); buildPresetBar(); heroRestart(); toast('Settings loaded'); }
     catch (e) { alert('Could not read that file: ' + e.message); } } });
-  const save = () => LS('exportRows', exportRows);
-  const size = r => (r.f === 'svg' || mode !== 'field') ? '' : `${S().width * r.s} × ${S().height * r.s}`;
+  const save = () => LS('exportRows', exportSets);
+  const size = r => (r.f === 'svg' || (mode !== 'field' && mode !== 'hero')) ? '' : `${store.v.width * r.s} × ${store.v.height * r.s}`;
   const rows = el('div', { className: 'xrows' });
   const drawRows = () => {
     rows.textContent = '';
     exportRows.forEach((r, i) => {
       const sc = el('select', { className: 'xs', title: 'Size', disabled: r.f === 'svg', onchange: () => { r.s = +sc.value; save(); drawRows(); } }, [1, 2, 3, 4].map(n => el('option', { value: n, textContent: n + 'x' })));
-      const fm = el('select', { className: 'xf', title: 'Format', onchange: () => { r.f = fm.value; save(); drawRows(); } }, FORMATS.map(([k, t]) => el('option', { value: k, textContent: t })));
+      const fm = el('select', { className: 'xf', title: 'Format', onchange: () => { r.f = fm.value; save(); drawRows(); } }, formats.map(([k, t]) => el('option', { value: k, textContent: t })));
       sc.value = r.f === 'svg' ? 1 : r.s; fm.value = r.f;
       const rm = el('button', { className: 'xrm', textContent: '−', title: 'Remove', disabled: exportRows.length < 2, onclick: () => { exportRows.splice(i, 1); save(); drawRows(); } });
       rows.append(el('div', { className: 'xrow' }, sc, fm, el('span', { className: 'xsize', textContent: size(r) }), rm));
@@ -320,7 +336,7 @@ function buildExport() {
   };
   const add = el('button', { className: 'xadd', textContent: '+', title: 'Add another size or format', onclick: () => {
     const last = exportRows[exportRows.length - 1], used = exportRows.map(r => r.f + r.s);
-    const next = [{ s: 1, f: 'svg' }, { s: 1, f: 'png' }, { s: 4, f: 'png' }, { s: 1, f: 'jpg' }, { s: 3, f: 'png' }].find(r => !used.includes(r.f + r.s)) ?? { ...last };
+    const next = [{ s: 1, f: 'svg' }, { s: 1, f: 'png' }, { s: 4, f: 'png' }, { s: 1, f: 'jpg' }, { s: 3, f: 'png' }].filter(r => formats.some(([k]) => k === r.f)).find(r => !used.includes(r.f + r.s)) ?? { ...last };
     exportRows.push(next); save(); drawRows();
   } });
   const go = el('button', { className: 'pri xgo', onclick: () => {
@@ -338,6 +354,7 @@ function buildExport() {
     el('hr'),
     mode === 'field' && link('Website code (.js)', () => exportCode(S(), name()), 'Website code downloaded'),
     mode === 'icons' && link('All icons as SVG sprite', () => exportSprite(S()), 'Icon sprite downloaded'),
+    mode === 'hero' && link(heroRecording ? 'Recording video…' : `Video (WebM, ${store.v.videoSeconds} s, ${Math.round(store.v.width * videoScaleFor(store.v))} × ${Math.round(store.v.height * videoScaleFor(store.v))})`, recordHeroVideo),
     link('Save settings (.json)', () => exportJSON(mode, S(), name()), 'Settings downloaded'),
     link('Open settings…', () => { imp.click(); closePop(); }),
     imp,
@@ -350,7 +367,7 @@ addEventListener('click', e => { if (!pop.hidden && !e.composedPath().includes(p
 
 // ----- Variations ------------------------------------------------------------------------------------------------
 const rng = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-const KINDS = { field: [['seed', 'Patterns'], ['colours', 'Colours'], ['shape', 'Shapes'], ['all', 'Everything']], image: [['palette', 'Palettes'], ['dither', 'Dither & detail'], ['all', 'Everything']], icons: [['colours', 'Colours'], ['style', 'Style'], ['all', 'Everything']] };
+const KINDS = { field: [['seed', 'Patterns'], ['colours', 'Colours'], ['shape', 'Shapes'], ['all', 'Everything']], image: [['palette', 'Palettes'], ['dither', 'Dither & detail'], ['all', 'Everything']], icons: [['colours', 'Colours'], ['style', 'Style'], ['all', 'Everything']], hero: [['field', 'Field shape'], ['layout', 'Layout'], ['colours', 'Colours'], ['all', 'Everything']] };
 const ICON_LOOKS = [['#1a18ff', '#dde4ff'], ['#0d0e1c', '#f4f2ee'], ['#2c1412', '#f4f2ee'], ['#15172b', '#e2e6f6'], ['#e42114', '#ffffff'], ['#ffffff', '#e42114'], ['#dde4ff', '#0d0e1c'], ['#ff5e55', '#0d0e1c'], ['#2d36ff', '#ffffff'], ['#0d0e1c', '#ff5e55'], ['#ffffff', '#2d36ff'], ['#7c8dff', '#15172b']];
 const ACCENTS = ['#ff5e55', '#e42114', '#2d36ff', '#7c8dff', '#dde4ff', '#1a18ff'];
 function variant(mode, base, kind, R, i) {
@@ -369,6 +386,13 @@ function variant(mode, base, kind, R, i) {
       if (v.pxOn) { v.pxFrom = pick(['bottom', 'top', 'center', 'corners', 'bottom']); v.pxCurve = +(.8 + R() * 3).toFixed(2); v.pxDither = pick(['noise', 'clumped', 'bayer4']); }
       v.cell = pick([8, 10, 12, 14, 14, 16, 20, 24]); label.push(v.cell + ' px squares');
     }
+  } else if (mode === 'hero') {
+    if (kind === 'field' || kind === 'all') {
+      v.time = +(R() * 400).toFixed(2); v.fieldOffsetX = +(base.fieldOffsetX + (R() - .5) * 2).toFixed(2); v.fieldOffsetY = +(base.fieldOffsetY + (R() - .5) * 2).toFixed(2);
+      v.fieldWarp = +Math.min(6, Math.max(0, base.fieldWarp + (R() - .5) * 1.6)).toFixed(2); label.push('frame ' + v.time.toFixed(0));
+    }
+    if (kind === 'layout' || kind === 'all') { heroLayout(v, R); label.push(`mark ${Math.round(v.markX * 100)} % · size ${v.markSize.toFixed(2)}`); }
+    if (kind === 'colours' || kind === 'all') { const [n, look] = HERO_LOOKS[(i + Math.floor(R() * 3)) % HERO_LOOKS.length]; Object.assign(v, look); label.push(n); }
   } else if (mode === 'icons') {
     if (kind === 'colours' || kind === 'all') { const [fg, bg] = ICON_LOOKS[i % ICON_LOOKS.length], rest = ACCENTS.filter(a => a !== fg && a !== bg); Object.assign(v, { color: fg, bg, transparent: false, shadowColor: pick(rest), fillColor: pick(rest) }); label.push(`${fg} on ${bg}`); }
     if (kind === 'style' || kind === 'all') { v.weight = pick(['thin', 'thin', 'bold']); v.fill = pick(['none', 'none', 'solid', 'dither']); v.shadow = R() < .4; label.push([v.weight, v.fill !== 'none' && v.fill, v.shadow && 'shadow'].filter(Boolean).join(' · ')); }
@@ -393,9 +417,9 @@ function fillVariations() {
   grid.textContent = '';
   Array.from({ length: 12 }, (_, i) => variant(mode, base, kind, R, i)).forEach(({ v, label }, i) => {
     const c = el('canvas');
-    grid.append(el('figure', { onclick: () => { setPresetName((presetName[mode] || 'custom').replace(/ · variation$/, '') + ' · variation'); store.apply(v); $('vary').hidden = true; buildPresetBar(); } }, c, el('figcaption', { textContent: label || 'variation ' + (i + 1) })));
+    grid.append(el('figure', { onclick: () => { setPresetName((presetName[mode] || 'custom').replace(/ · variation$/, '') + ' · variation'); store.apply(v); $('vary').hidden = true; buildPresetBar(); heroRestart(); } }, c, el('figcaption', { textContent: label || 'variation ' + (i + 1) })));
     setTimeout(() => {   // one per tick, so the sheet appears at once and fills in
-      const r = mode === 'field' ? renderField(v, Math.min(1, Math.sqrt(1.2e6 / (v.width * v.height)))) : mode === 'icons' ? renderSheet({ ...v, cell: 3, cols: 7, gap: 3 }, 1) : (img ? renderImage(img, { ...v, cell: Math.max(1, Math.floor(320 / v.cols)) }, 1) : null);
+      const r = mode === 'field' ? renderField(v, Math.min(1, Math.sqrt(1.2e6 / (v.width * v.height)))) : mode === 'hero' ? cloneCanvas(renderHero(v, Math.min(1, 560 / v.width))) : mode === 'icons' ? renderSheet({ ...v, cell: 3, cols: 7, gap: 3 }, 1) : (img ? renderImage(img, { ...v, cell: Math.max(1, Math.floor(320 / v.cols)) }, 1) : null);
       if (!r) return;
       const tw = Math.min(r.W, 560), th = Math.round(r.H * tw / r.W); c.width = tw; c.height = th;
       const x = c.getContext('2d'); x.imageSmoothingEnabled = r.W > tw * 1.5; x.drawImage(r.canvas, 0, 0, tw, th);
@@ -406,6 +430,85 @@ $('varyBtn').onclick = openVariations; $('varyMore').onclick = fillVariations;
 $('varyClose').onclick = () => { $('vary').hidden = true; };
 $('vary').onclick = e => { if (e.target === $('vary')) $('vary').hidden = true; };
 
+// ----- Hero scene: live preview (animated), pause/play, rebuild, video ----------------------------------------------
+let heroLive = null, heroPlaying = true, heroRecording = false, heroFonts = null;
+const heroTime = () => (heroPlaying && heroLive ? +heroLive.time().toFixed(2) : store.s.hero.time);
+function heroStart() {
+  if (heroLive) return;
+  heroFonts ??= loadHeroFonts('/fonts/');
+  try {
+    heroLive = mountHero(out, () => store.s.hero, { playing: () => heroPlaying, pausedTime: () => store.s.hero.time, maxScale: 3 });
+    heroLive.replay();
+  } catch (e) { $('info').textContent = 'Hero scene needs WebGL: ' + e.message; }
+}
+function heroStop() { heroLive?.stop(); heroLive = null; }
+/** After a preset, a variation or a loaded file: jump to its frame and build the mark again. */
+function heroRestart() { if (store.s.mode !== 'hero' || !heroLive) return; heroLive.setTime(store.v.time); heroLive.replay(); }
+function setHeroPlaying(on) {
+  // Pausing keeps the frame on screen in the settings, so exports and the Frame slider match it.
+  if (!on && heroLive) { store.set('time', +Math.min(400, heroLive.time()).toFixed(2)); store.commit(); }
+  else if (on && heroLive) heroLive.setTime(store.s.hero.time);
+  heroPlaying = on;
+  $('heroPlay').textContent = on ? '❚❚ Pause' : '▶ Play'; $('heroPlay').title = on ? 'Pause on this frame' : 'Play the flow';
+  schedule();
+}
+$('heroPlay').onclick = () => setHeroPlaying(!heroPlaying);
+$('heroRebuild').onclick = () => heroLive?.replay();
+async function recordHeroVideo() {
+  closePop(); if (heroRecording) return;
+  heroRecording = true; schedule();
+  const S = { ...store.v }, start = heroTime();
+  try {
+    await heroFonts;
+    await exportVideo(S, start, presetName.hero || 'custom', p => { $('info').textContent = `Recording video… ${Math.round(p * 100)} %`; });
+    toast('Video downloaded');
+  } catch (e) { alert('Video failed: ' + e.message); }
+  heroRecording = false; schedule();
+}
+const cloneCanvas = r => { const c = el('canvas', { width: r.W, height: r.H }); c.getContext('2d').drawImage(r.canvas, 0, 0); return { ...r, canvas: c }; };
+// Brand-only colour sets for the Colours variations (the first two are the site's light and dark).
+const HERO_LOOKS = [
+  ['Light (site)', { bg: '#F4F2EE', textColor: '#0B0A14', labelColor: '#6B5B5E', patternColor: '#2C1412', cMist: '#DDE4FF', cGlyph: '#2D36FF', cCoral: '#FF5E55', cCoralD: '#E14A42', cRed: '#E42114', cRedD: '#B5180E', accent: '#E42114' }],
+  ['Dark (site)', { bg: '#0F1020', textColor: '#F4F5FF', labelColor: '#9AA0C8', patternColor: '#DDE4FF', cMist: '#1A1D45', cGlyph: '#5D6BFF', cCoral: '#FF5E55', cCoralD: '#C7423B', cRed: '#E42114', cRedD: '#8F130B', accent: '#E42114' }],
+  ['Mist', { bg: '#DDE4FF', textColor: '#0D0E1C', labelColor: '#2D36FF', patternColor: '#1A18FF', cMist: '#F4F2EE', cGlyph: '#1A18FF', cCoral: '#FF5E55', cCoralD: '#E14A42', cRed: '#E42114', cRedD: '#B5180E', accent: '#E42114' }],
+  ['Night, coral field', { bg: '#0D0E1C', textColor: '#F4F2EE', labelColor: '#7C8DFF', patternColor: '#DDE4FF', cMist: '#15172B', cGlyph: '#FF5E55', cCoral: '#DDE4FF', cCoralD: '#7C8DFF', cRed: '#E42114', cRedD: '#8F130B', accent: '#FF5E55' }],
+  ['Royal blue', { bg: '#2D36FF', textColor: '#FFFFFF', labelColor: '#DDE4FF', patternColor: '#FFFFFF', cMist: '#1A18FF', cGlyph: '#7C8DFF', cCoral: '#FF5E55', cCoralD: '#E14A42', cRed: '#E42114', cRedD: '#B5180E', accent: '#FF5E55' }],
+  ['Paper, red field', { bg: '#F4F2EE', textColor: '#2C1412', labelColor: '#6B5B5E', patternColor: '#2C1412', cMist: '#F4F2EE', cGlyph: '#E42114', cCoral: '#2D36FF', cCoralD: '#1A18FF', cRed: '#E42114', cRedD: '#B5180E', accent: '#E42114' }],
+  ['Red', { bg: '#E42114', textColor: '#FFFFFF', labelColor: '#F4F2EE', patternColor: '#FFFFFF', cMist: '#E42114', cGlyph: '#FF5E55', cCoral: '#F4F2EE', cCoralD: '#DDE4FF', cRed: '#0D0E1C', cRedD: '#2C1412', accent: '#0D0E1C' }],
+  ['Ink', { bg: '#0D0E1C', textColor: '#F4F2EE', labelColor: '#7C8DFF', patternColor: '#F4F2EE', cMist: '#0D0E1C', cGlyph: '#F4F2EE', cCoral: '#FF5E55', cCoralD: '#C7423B', cRed: '#E42114', cRedD: '#8F130B', accent: '#FF5E55' }],
+];
+/** A new mark position and size that stays clear of the text (tries a few, keeps the first that fits). */
+function heroLayout(v, R) {
+  const textRight = v.textOn ? (v.textX + Math.min(v.textWidth, v.width)) / v.width : 0;
+  for (let n = 0; n < 40; n++) {
+    const size = +(.45 + R() * .5).toFixed(2), hx = size * Math.min(v.width, v.height) / 2 / v.width, hy = size * Math.min(v.width, v.height) / 2 / v.height;
+    const x = +(Math.max(.15, textRight + hx + .02) + R() * .5).toFixed(3), y = +(.35 + R() * .3).toFixed(3);
+    if (x + hx > .98 || y - hy < -.05 || y + hy > 1.05) continue;
+    Object.assign(v, { markX: x, markY: y, markSize: size }); return;
+  }
+  Object.assign(v, { markX: .78, markY: .5, markSize: .45 });
+}
+
+// ----- Top-left logo: the Vimaksh mark in pixels (same arrows and colours as the Hero scene) ------------------------
+(function drawBrandMark(cells = 22, cssCell = 1.5) {
+  const cv = $('brandMark'); if (!cv) return;
+  const k = 8, hi = el('canvas', { width: cells * k, height: cells * k }), g = hi.getContext('2d');   // sample 8×8 per cell
+  const [bx, by, bw, bh] = MARK_BOX, sc = cells * k / Math.max(bw, bh);
+  g.setTransform(sc, 0, 0, sc, (cells * k - bw * sc) / 2 - bx * sc, (cells * k - bh * sc) / 2 - by * sc);
+  g.globalCompositeOperation = 'lighter';
+  for (const p of MARK) { g.fillStyle = p.red ? '#00ff00' : '#ff0000'; g.fill(new Path2D(p.d)); }
+  const d = g.getImageData(0, 0, cells * k, cells * k).data;
+  const dpr = devicePixelRatio || 1, px = Math.max(1, Math.round(cssCell * dpr));   // whole device pixels per square
+  cv.width = cv.height = cells * px; cv.style.width = cv.style.height = cells * px / dpr + 'px';
+  const x = cv.getContext('2d');
+  for (let cy = 0; cy < cells; cy++) for (let cx = 0; cx < cells; cx++) {
+    let r = 0, gr = 0;
+    for (let yy = 0; yy < k; yy++) for (let xx = 0; xx < k; xx++) { const i = ((cy * k + yy) * cells * k + cx * k + xx) * 4; r += d[i]; gr += d[i + 1]; }
+    const n = k * k * 255; if (Math.max(r, gr) / n < .45) continue;
+    x.fillStyle = gr > r ? '#E42114' : '#FF5E55'; x.fillRect(cx * px, cy * px, px, px);
+  }
+})();
+
 // ----- Wiring ----------------------------------------------------------------------------------------------------
 let shownMode = null;
 function sync() {
@@ -414,6 +517,8 @@ function sync() {
     shownMode = mode; buildPresetBar(); buildBody();
     document.querySelectorAll('.modes button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.mode === mode)));
     $('compare').style.display = mode === 'image' ? '' : 'none';
+    document.querySelectorAll('.hero-only').forEach(e => { e.style.display = mode === 'hero' ? '' : 'none'; });
+    if (mode === 'hero') heroStart(); else heroStop();
   }
   refreshAll();
   $('undo').disabled = !store.canUndo; $('redo').disabled = !store.canRedo;
