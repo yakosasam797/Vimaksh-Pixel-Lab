@@ -6,7 +6,8 @@ import { BUILTIN, userPresets, saveUserPreset, deleteUserPreset } from './preset
 import { PALETTES } from './engine/core.js';
 import { renderField } from './engine/field.js';
 import { renderImage } from './engine/image.js';
-import { exportPNG, exportSVG, exportJSON, exportCode, exportSprite } from './export.js';
+import { swatch, parseHex } from './picker.js';
+import { exportRaster, exportSVG, exportJSON, exportCode, exportSprite } from './export.js';
 import { renderIcon, renderSheet, rowsOf, allNames, ICONS, blank, N as ICON_N } from './engine/icons.js';
 
 const $ = id => document.getElementById(id);
@@ -123,12 +124,6 @@ function buildPresetBar() {
 let presetEdited = () => {};
 
 // ----- Right panel: controls, built from the schema ---------------------------------------------------------------
-/** "#abc", "abc", "AABBCC" or "#aabbcc" -> "#aabbcc", else null. */
-const parseHex = s => {
-  let v = String(s).trim().replace(/^#/, '').toLowerCase();
-  if (/^[0-9a-f]{3}$/.test(v)) v = v.replace(/./g, ch => ch + ch);
-  return /^[0-9a-f]{6}$/.test(v) ? '#' + v : null;
-};
 /** A typeable hex code box: applies live as soon as the code is valid, commits on Enter / leaving the box. */
 function hexField(set, commit, current) {
   const h = el('input', { className: 'hex', spellcheck: false, maxLength: 7, placeholder: '#hex', title: 'Type or paste a hex code, e.g. #2d36ff' });
@@ -148,8 +143,8 @@ function control(c, DEF) {
   const commit = v => { store.set(c.key, v); store.commit(); };
 
   if (c.type === 'color') {
-    const pick = el('input', { type: 'color' }), hex = hexField(v => store.set(c.key, v), () => store.commit(), () => store.v[c.key] || DEF[c.key]);
-    pick.oninput = () => { hex.value = pick.value; store.set(c.key, pick.value); }; pick.onchange = () => store.commit();
+    const hex = hexField(v => { store.set(c.key, v); pick.paint(); }, () => store.commit(), () => store.v[c.key] || DEF[c.key]);
+    const pick = swatch(() => store.v[c.key] || DEF[c.key], v => { store.set(c.key, v); if (document.activeElement !== hex) hex.value = v; }, () => store.commit());
     const parts = [pick, hex];
     let x;
     if (c.removable) {
@@ -159,7 +154,7 @@ function control(c, DEF) {
     }
     refresh = () => {
       const v = store.v[c.key], off = v === '';
-      pick.hidden = off; hex.hidden = off; pick.value = v || DEF[c.key];
+      pick.hidden = off; hex.hidden = off; pick.paint();
       if (document.activeElement !== hex) hex.value = v;
       if (x) { x.textContent = off ? '+ Add' : '×'; x.title = off ? 'Add this colour back' : 'Remove this colour'; x.classList.toggle('add', off); }
     };
@@ -249,20 +244,18 @@ function control(c, DEF) {
       el('option', { value: '', textContent: 'Brand palettes…' }), Object.entries(PALETTES).map(([k, p]) => el('option', { value: k, textContent: p.name })));
     refresh = () => {
       const list = store.v[c.key], j = JSON.stringify(list); if (j === shown) return;
-      const sw = wrap.querySelectorAll('input[type=color]');
-      if (sw.length === list.length) {   // keeps an open colour picker (or a hex field being typed in) alive
-        sw.forEach((s, i) => { if (s !== document.activeElement) s.value = list[i]; const h = s.nextElementSibling; if (h !== document.activeElement) h.value = list[i]; });
+      const sw = wrap.querySelectorAll('.sw');
+      if (sw.length === list.length) {   // same number of colours: update in place (keeps a hex box being typed in alive)
+        sw.forEach(g => { g.firstChild.paint(); const h = g.children[1]; if (h !== document.activeElement) h.value = list[+g.dataset.i]; });
         shown = j; return;
       }
       shown = j; wrap.textContent = '';
       list.forEach((col, i) => {
         const setAt = v => { const l = [...store.v[c.key]]; l[i] = v; store.set(c.key, l); };
-        const s = el('input', { type: 'color', value: col, title: 'Click to change' });
-        const h = hexField(setAt, () => store.commit(), () => store.v[c.key][i]); h.value = col;
-        s.oninput = () => { h.value = s.value; setAt(s.value); };
-        s.onchange = () => store.commit();
+        const h = hexField(v => { setAt(v); s.paint(); }, () => store.commit(), () => store.v[c.key][i]); h.value = col;
+        const s = swatch(() => store.v[c.key][i], v => { setAt(v); h.value = v; }, () => store.commit());
         const rm = el('button', { className: 'rm', textContent: '×', title: 'Remove this colour', disabled: list.length < 2, onclick: () => { const l = [...store.v[c.key]]; if (l.length > 1) { l.splice(i, 1); commit(l); } } });
-        wrap.append(el('span', { className: 'sw' }, s, h, rm));
+        wrap.append(el('span', { className: 'sw', dataset: { i: String(i) } }, s, h, rm));
       });
       wrap.append(el('button', { textContent: '+', title: 'Add a colour', onclick: () => { const l = [...store.v[c.key]]; l.push(l[l.length - 1] ?? '#2d36ff'); commit(l); } }), load);
     };
@@ -301,27 +294,59 @@ function buildBody() {
 
 // ----- Export menu -----------------------------------------------------------------------------------------------
 const pop = $('exportPop'), exportBtn = $('exportBtn');
+// Figma-style: a list of [scale] [format] rows and one Export button that downloads them all.
+const FORMATS = [['png', 'PNG'], ['jpg', 'JPG'], ['webp', 'WEBP'], ['svg', 'SVG']];
+let exportRows = LS('exportRows') || [{ s: 2, f: 'png' }];
 function buildExport() {
   const mode = store.s.mode, name = () => presetName[mode] || 'custom', S = () => store.v;
-  const run = (fn, msg) => () => { try { fn(); toast(msg); } catch (e) { alert('Export failed: ' + e.message); } closePop(); };
+  const once = (fn, msg) => () => { try { fn(); toast(msg); } catch (e) { alert('Export failed: ' + e.message); } closePop(); };
   const imp = el('input', { type: 'file', accept: 'application/json,.json', hidden: true, onchange: async () => {
     const f = imp.files[0]; imp.value = ''; if (!f) return;
     try { const j = JSON.parse(await f.text()); const m = ['image', 'field', 'icons'].includes(j.mode) ? j.mode : store.s.mode; if (m !== store.s.mode) store.setMode(m); setPresetName(j.name || f.name.replace(/\.json$/, '')); store.apply(j.settings ?? j); buildPresetBar(); toast('Settings loaded'); }
     catch (e) { alert('Could not read that file: ' + e.message); } } });
+  const save = () => LS('exportRows', exportRows);
+  const size = r => (r.f === 'svg' || mode !== 'field') ? '' : `${S().width * r.s} × ${S().height * r.s}`;
+  const rows = el('div', { className: 'xrows' });
+  const drawRows = () => {
+    rows.textContent = '';
+    exportRows.forEach((r, i) => {
+      const sc = el('select', { className: 'xs', title: 'Size', disabled: r.f === 'svg', onchange: () => { r.s = +sc.value; save(); drawRows(); } }, [1, 2, 3, 4].map(n => el('option', { value: n, textContent: n + 'x' })));
+      const fm = el('select', { className: 'xf', title: 'Format', onchange: () => { r.f = fm.value; save(); drawRows(); } }, FORMATS.map(([k, t]) => el('option', { value: k, textContent: t })));
+      sc.value = r.f === 'svg' ? 1 : r.s; fm.value = r.f;
+      const rm = el('button', { className: 'xrm', textContent: '−', title: 'Remove', disabled: exportRows.length < 2, onclick: () => { exportRows.splice(i, 1); save(); drawRows(); } });
+      rows.append(el('div', { className: 'xrow' }, sc, fm, el('span', { className: 'xsize', textContent: size(r) }), rm));
+    });
+    go.textContent = exportRows.length > 1 ? `Export ${exportRows.length} files` : `Export ${exportRows[0].f.toUpperCase()}${exportRows[0].f === 'svg' ? '' : ' · ' + exportRows[0].s + 'x'}`;
+  };
+  const add = el('button', { className: 'xadd', textContent: '+', title: 'Add another size or format', onclick: () => {
+    const last = exportRows[exportRows.length - 1], used = exportRows.map(r => r.f + r.s);
+    const next = [{ s: 1, f: 'svg' }, { s: 1, f: 'png' }, { s: 4, f: 'png' }, { s: 1, f: 'jpg' }, { s: 3, f: 'png' }].find(r => !used.includes(r.f + r.s)) ?? { ...last };
+    exportRows.push(next); save(); drawRows();
+  } });
+  const go = el('button', { className: 'pri xgo', onclick: () => {
+    try {
+      exportRows.forEach((r, i) => setTimeout(() => r.f === 'svg' ? exportSVG(mode, S(), img, name()) : exportRaster(mode, S(), img, r.s, name(), r.f), i * 250));
+      toast(exportRows.length > 1 ? `${exportRows.length} files downloaded` : 'Downloaded');
+    } catch (e) { alert('Export failed: ' + e.message); }
+    closePop();
+  } });
+  const link = (t, fn, msg) => el('button', { className: 'xlink', textContent: t, onclick: msg ? once(fn, msg) : fn });
   pop.textContent = '';
-  pop.append(
-    el('h4', { textContent: 'Image (PNG)' }),
-    el('div', { className: 'pngs' }, [1, 2, 4].map(s => el('button', { textContent: s + '×', title: s === 1 ? 'Actual size' : `${s}× bigger, still crisp`, onclick: run(() => exportPNG(mode, S(), img, s, name()), 'PNG downloaded') }))),
-    el('button', { className: 'opt', onclick: run(() => exportSVG(mode, S(), img, name()), 'SVG downloaded') }, 'SVG', el('small', { textContent: mode === 'field' ? 'Vector squares (a smooth gradient stays an image)' : 'Every square as a vector' })),
-    mode === 'icons' && el('button', { className: 'opt', onclick: run(() => exportSprite(S()), 'Icon sprite downloaded') }, 'All icons (SVG sprite)', el('small', { textContent: 'One file for the website, then <svg><use href="#vx-home"/></svg>' })),
-    mode === 'field' && el('button', { className: 'opt', onclick: run(() => exportCode(S(), name()), 'Website code downloaded') }, 'Website code', el('small', { textContent: 'A JS file that draws this live on the site, at any width' })),
-    el('hr'), el('h4', { textContent: 'Settings' }),
-    el('button', { className: 'opt', onclick: run(() => exportJSON(mode, S(), name()), 'Settings downloaded') }, 'Save settings (.json)', el('small', { textContent: 'To reload later or share' })),
-    el('button', { className: 'opt', onclick: () => { imp.click(); closePop(); } }, 'Open settings…', el('small', { textContent: 'Load a .json saved from here' })), imp);
+  pop.append(...[
+    el('div', { className: 'xhead' }, el('h4', { textContent: 'Export' }), add),
+    rows, go,
+    el('hr'),
+    mode === 'field' && link('Website code (.js)', () => exportCode(S(), name()), 'Website code downloaded'),
+    mode === 'icons' && link('All icons as SVG sprite', () => exportSprite(S()), 'Icon sprite downloaded'),
+    link('Save settings (.json)', () => exportJSON(mode, S(), name()), 'Settings downloaded'),
+    link('Open settings…', () => { imp.click(); closePop(); }),
+    imp,
+  ].filter(Boolean));
+  drawRows();
 }
 const closePop = () => { pop.hidden = true; exportBtn.setAttribute('aria-expanded', 'false'); };
 exportBtn.onclick = e => { e.stopPropagation(); if (pop.hidden) { buildExport(); pop.hidden = false; exportBtn.setAttribute('aria-expanded', 'true'); } else closePop(); };
-addEventListener('click', e => { if (!pop.hidden && !pop.contains(e.target)) closePop(); });
+addEventListener('click', e => { if (!pop.hidden && !e.composedPath().includes(pop)) closePop(); });   // path, not contains: rows are rebuilt inside the click
 
 // ----- Variations ------------------------------------------------------------------------------------------------
 const rng = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };

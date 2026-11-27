@@ -13,11 +13,20 @@ export function download(blob, name) {
 }
 const slug = s => (s || 'graphic').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'graphic';
 
-export function exportPNG(mode, S, img, scale, name) {
+/** PNG, JPG or WebP at 1×–4×. JPG has no transparency, so a clear background becomes the design's background
+ *  colour (or white). */
+export function exportRaster(mode, S, img, scale, name, fmt = 'png') {
   const r = mode === 'field' ? renderField(S, scale) : mode === 'icons' ? renderIcons(S, scale) : renderImage(img, S, scale);
   const what = mode === 'icons' ? (S.view === 'sheet' ? 'icon-set' : 'icon-' + S.icon) : name;
-  r.canvas.toBlob(b => download(b, `vimaksh-${slug(what)}-${r.W}x${r.H}.png`), 'image/png');
+  let c = r.canvas;
+  if (fmt === 'jpg') {
+    c = Object.assign(document.createElement('canvas'), { width: r.canvas.width, height: r.canvas.height });
+    const x = c.getContext('2d'); x.fillStyle = (!S.transparent && (S.ground || S.bg)) || '#ffffff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(r.canvas, 0, 0);
+  }
+  const type = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' }[fmt];
+  c.toBlob(b => download(b, `vimaksh-${slug(what)}-${r.W}x${r.H}.${fmt}`), type, .95);
 }
+export const exportPNG = (mode, S, img, scale, name) => exportRaster(mode, S, img, scale, name, 'png');
 
 /** Rows of same-coloured cells merged into single rects, grouped by colour: small, exact SVG. */
 function cellRects(cells, cw, ch, cell) {
