@@ -1,0 +1,11 @@
+// Cloudflare deploy config for the Pixel Lab only. Without this file, wrangler finds the website's config in the
+// parent folder (D:\vimaksh-brand-identity\wrangler.jsonc) and redeploys the website instead.
+// Deploy with: npm run deploy   (builds into dist/, then uploads dist/)
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "vimaksh-pixel-lab",
+  "compatibility_date": "2026-11-13",
+  "assets": {
+    "directory": "dist"
+  }
+}

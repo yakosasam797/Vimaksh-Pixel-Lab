@@ -28,16 +28,16 @@ export const FIELD = [
     { key: 'ground', type: 'color', label: 'Background', def: SITE.night, show: v => !v.transparent },
   ] },
   { title: 'Colours', show: v => v.fill !== 'none' && v.fill !== 'solid', controls: [
-    { key: 'heatA', type: 'color', half: true, label: 'Base 1', def: '#E42114', show: v => v.fill === 'heat' },
-    { key: 'heatB', type: 'color', half: true, label: 'Base 2', def: '#FF5E55', show: v => v.fill === 'heat' },
-    { key: 'heatC', type: 'color', half: true, label: 'Base 3', def: '#9C2B5A', show: v => v.fill === 'heat' },
-    { key: 'heatD', type: 'color', half: true, label: 'Base 4', def: '#2D36FF', show: v => v.fill === 'heat' },
-    { key: 'blob1', type: 'color', half: true, label: 'Glow bottom-left', def: '#1A3FD8', show: v => v.fill === 'heat' },
-    { key: 'blob1glow', type: 'color', half: true, label: '… outer', def: '#2D36FF', show: v => v.fill === 'heat' },
-    { key: 'blob2', type: 'color', half: true, label: 'Glow bottom-right', def: '#5A0C12', show: v => v.fill === 'heat' },
-    { key: 'blob2glow', type: 'color', half: true, label: '… outer', def: '#8C1414', show: v => v.fill === 'heat' },
-    { key: 'blob3', type: 'color', half: true, label: 'Glow top', def: '#FF7A70', show: v => v.fill === 'heat' },
-    { key: 'blob3glow', type: 'color', half: true, label: '… outer', def: '#FF5E55', show: v => v.fill === 'heat' },
+    { key: 'heatA', type: 'color', half: true, removable: true, label: 'Base 1', def: '#E42114', show: v => v.fill === 'heat' },
+    { key: 'heatB', type: 'color', half: true, removable: true, label: 'Base 2', def: '#FF5E55', show: v => v.fill === 'heat' },
+    { key: 'heatC', type: 'color', half: true, removable: true, label: 'Base 3', def: '#9C2B5A', show: v => v.fill === 'heat' },
+    { key: 'heatD', type: 'color', half: true, removable: true, label: 'Base 4', def: '#2D36FF', show: v => v.fill === 'heat' },
+    { key: 'blob1', type: 'color', half: true, removable: true, label: 'Glow bottom-left', def: '#1A3FD8', show: v => v.fill === 'heat' },
+    { key: 'blob1glow', type: 'color', half: true, removable: true, label: '… outer', def: '#2D36FF', show: v => v.fill === 'heat' },
+    { key: 'blob2', type: 'color', half: true, removable: true, label: 'Glow bottom-right', def: '#5A0C12', show: v => v.fill === 'heat' },
+    { key: 'blob2glow', type: 'color', half: true, removable: true, label: '… outer', def: '#8C1414', show: v => v.fill === 'heat' },
+    { key: 'blob3', type: 'color', half: true, removable: true, label: 'Glow top', def: '#FF7A70', show: v => v.fill === 'heat' },
+    { key: 'blob3glow', type: 'color', half: true, removable: true, label: '… outer', def: '#FF5E55', show: v => v.fill === 'heat' },
     { key: 'stops', type: 'palette', label: 'Gradient colours', def: ['#E42114', '#FF5E55', '#9C2B5A', '#2D36FF'], show: v => v.fill === 'linear' },
     { key: 'heatAngle', label: 'Angle', min: 0, max: 360, step: 1, def: 160, unit: '°', show: v => v.fill === 'heat' },
     { key: 'angle', label: 'Angle', min: 0, max: 360, step: 1, def: 160, unit: '°', show: v => v.fill === 'linear' },
@@ -150,7 +150,7 @@ export function normalize(mode, p = {}) {
   const o = defaults(mode);
   for (const g of SCHEMAS[mode]) for (const c of g.controls) {
     if (!('def' in c)) continue; const v = p?.[c.key];
-    if (c.type === 'color') { if (typeof v === 'string' && HEX.test(v)) o[c.key] = v.toLowerCase(); }
+    if (c.type === 'color') { if (typeof v === 'string' && HEX.test(v)) o[c.key] = v.toLowerCase(); else if (c.removable && v === '') o[c.key] = ''; }
     else if (c.type === 'palette') { if (Array.isArray(v)) o[c.key] = v.filter(x => typeof x === 'string' && HEX.test(x)).map(x => x.toLowerCase()).slice(0, 32); }
     else if (c.type === 'toggle') { if (typeof v === 'boolean') o[c.key] = v; }
     else if (c.type === 'select' || c.type === 'palettePick') { if (c.options.some(([k]) => k === v)) o[c.key] = v; }

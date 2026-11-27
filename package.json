@@ -2,6 +2,13 @@
   "name": "vimaksh-pixel-lab",
   "private": true,
   "type": "module",
-  "scripts": { "dev": "vite --port 5180", "build": "vite build", "preview": "vite preview --port 5181" },
-  "devDependencies": { "vite": "^5.4.0" }
+  "scripts": {
+    "dev": "vite --port 5180",
+    "build": "vite build",
+    "preview": "vite preview --port 5181",
+    "deploy": "vite build && wrangler deploy"
+  },
+  "devDependencies": {
+    "vite": "^5.4.0"
+  }
 }

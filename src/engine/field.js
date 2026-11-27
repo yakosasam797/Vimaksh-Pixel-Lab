@@ -20,15 +20,17 @@ function cssRadial(ctx, W, H, b) {
   g.addColorStop(0, rgba(b.core, 1)); g.addColorStop(b.mid, rgba(b.glow, b.glowA)); g.addColorStop(b.end, rgba(b.glow, 0));
   ctx.fillStyle = g; ctx.fillRect(-cx / rx, -cy / ry, W / rx, H / ry); ctx.restore();
 }
-/** The site's .heat background: one linear base and three radial blobs (the first CSS layer is drawn last). */
+/** The site's .heat background: one linear base and three radial blobs (the first CSS layer is drawn last).
+ *  A colour set to '' is removed: base stops drop out, and a glow with neither colour is skipped. */
 export function heatLayers(S) {
+  const blobs = [
+    { x: .6, y: .2, rx: .9, ry: .8, core: S.blob3, glow: S.blob3glow, glowA: .6, mid: .3, end: .65 },
+    { x: .85, y: .8, rx: .8, ry: .7, core: S.blob2, glow: S.blob2glow, glowA: .6, mid: .35, end: .7 },
+    { x: 0, y: 1, rx: 1.2, ry: .9, core: S.blob1, glow: S.blob1glow, glowA: .55, mid: .28, end: .55 },
+  ];
   return {
-    base: [[S.heatA, 0], [S.heatB, .4], [S.heatC, .7], [S.heatD, 1]],
-    blobs: [
-      { x: .6, y: .2, rx: .9, ry: .8, core: S.blob3, glow: S.blob3glow, glowA: .6, mid: .3, end: .65 },
-      { x: .85, y: .8, rx: .8, ry: .7, core: S.blob2, glow: S.blob2glow, glowA: .6, mid: .35, end: .7 },
-      { x: 0, y: 1, rx: 1.2, ry: .9, core: S.blob1, glow: S.blob1glow, glowA: .55, mid: .28, end: .55 },
-    ],
+    base: [[S.heatA, 0], [S.heatB, .4], [S.heatC, .7], [S.heatD, 1]].filter(([c]) => c),
+    blobs: blobs.filter(b => b.core || b.glow).map(b => ({ ...b, core: b.core || b.glow, glow: b.glow || b.core })),
   };
 }
 function paintFill(ctx, S, W, H) {
@@ -38,7 +40,7 @@ function paintFill(ctx, S, W, H) {
   }
   if (S.fill === 'heat') {
     const L = heatLayers(S);
-    ctx.fillStyle = cssLinear(ctx, W, H, S.heatAngle, L.base); ctx.fillRect(0, 0, W, H);
+    if (L.base.length) { ctx.fillStyle = cssLinear(ctx, W, H, S.heatAngle, L.base); ctx.fillRect(0, 0, W, H); }
     for (const b of L.blobs) cssRadial(ctx, W, H, { ...b, glowA: b.glowA * S.blobStrength });
   }
 }

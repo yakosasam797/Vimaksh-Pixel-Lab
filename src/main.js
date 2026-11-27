@@ -123,6 +123,21 @@ function buildPresetBar() {
 let presetEdited = () => {};
 
 // ----- Right panel: controls, built from the schema ---------------------------------------------------------------
+/** "#abc", "abc", "AABBCC" or "#aabbcc" -> "#aabbcc", else null. */
+const parseHex = s => {
+  let v = String(s).trim().replace(/^#/, '').toLowerCase();
+  if (/^[0-9a-f]{3}$/.test(v)) v = v.replace(/./g, ch => ch + ch);
+  return /^[0-9a-f]{6}$/.test(v) ? '#' + v : null;
+};
+/** A typeable hex code box: applies live as soon as the code is valid, commits on Enter / leaving the box. */
+function hexField(set, commit, current) {
+  const h = el('input', { className: 'hex', spellcheck: false, maxLength: 7, placeholder: '#hex', title: 'Type or paste a hex code, e.g. #2d36ff' });
+  h.oninput = () => { const v = parseHex(h.value); if (v) set(v); };
+  h.onchange = () => { const v = parseHex(h.value); if (v) { set(v); commit(); } h.value = current(); };
+  h.onfocus = () => h.select();
+  h.onkeydown = e => { if (e.key === 'Enter') h.blur(); if (e.key === 'Escape') { h.value = current(); h.blur(); } };
+  return h;
+}
 let refreshers = [];
 const refreshAll = () => { for (const f of refreshers) f(); presetEdited(); };
 function control(c, DEF) {
@@ -133,11 +148,22 @@ function control(c, DEF) {
   const commit = v => { store.set(c.key, v); store.commit(); };
 
   if (c.type === 'color') {
-    const pick = el('input', { type: 'color' }), hex = el('input', { className: 'hex', spellcheck: false });
+    const pick = el('input', { type: 'color' }), hex = hexField(v => store.set(c.key, v), () => store.commit(), () => store.v[c.key] || DEF[c.key]);
     pick.oninput = () => { hex.value = pick.value; store.set(c.key, pick.value); }; pick.onchange = () => store.commit();
-    hex.onchange = () => { const v = hex.value.trim().replace(/^#?/, '#'); if (/^#[0-9a-f]{6}$/i.test(v)) commit(v.toLowerCase()); else refresh(); };
-    refresh = () => { pick.value = store.v[c.key]; if (document.activeElement !== hex) hex.value = store.v[c.key]; };
-    body = c.half ? [el('div', { className: 'lbl' }, name), el('div', { className: 'col' }, pick, hex)] : el('div', { className: 'lbl inline' }, name, el('div', { className: 'col' }, pick, hex));
+    const parts = [pick, hex];
+    let x;
+    if (c.removable) {
+      // × removes this colour from the design; + brings it back (at its default).
+      x = el('button', { className: 'rm', onclick: () => commit(store.v[c.key] ? '' : DEF[c.key]) });
+      parts.push(x);
+    }
+    refresh = () => {
+      const v = store.v[c.key], off = v === '';
+      pick.hidden = off; hex.hidden = off; pick.value = v || DEF[c.key];
+      if (document.activeElement !== hex) hex.value = v;
+      if (x) { x.textContent = off ? '+ Add' : '×'; x.title = off ? 'Add this colour back' : 'Remove this colour'; x.classList.toggle('add', off); }
+    };
+    body = c.half ? [el('div', { className: 'lbl' }, name), el('div', { className: 'col' }, ...parts)] : el('div', { className: 'lbl inline' }, name, el('div', { className: 'col' }, ...parts));
     if (c.swatches) {
       const sw = el('div', { className: 'brandsw' }, c.swatches.map(col => el('button', { title: col, style: `background:${col}`, dataset: { col: col.toLowerCase() }, onclick: () => commit(col.toLowerCase()) })));
       const r0 = refresh; refresh = () => { r0(); sw.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.col === store.v[c.key])); };
@@ -224,14 +250,19 @@ function control(c, DEF) {
     refresh = () => {
       const list = store.v[c.key], j = JSON.stringify(list); if (j === shown) return;
       const sw = wrap.querySelectorAll('input[type=color]');
-      if (sw.length === list.length) { sw.forEach((s, i) => { if (s !== document.activeElement) s.value = list[i]; }); shown = j; return; }   // keeps an open colour picker alive
+      if (sw.length === list.length) {   // keeps an open colour picker (or a hex field being typed in) alive
+        sw.forEach((s, i) => { if (s !== document.activeElement) s.value = list[i]; const h = s.nextElementSibling; if (h !== document.activeElement) h.value = list[i]; });
+        shown = j; return;
+      }
       shown = j; wrap.textContent = '';
       list.forEach((col, i) => {
-        const s = el('input', { type: 'color', value: col, title: 'Click to change · right-click to remove' });
-        s.oninput = () => { const l = [...store.v[c.key]]; l[i] = s.value; store.set(c.key, l); };
+        const setAt = v => { const l = [...store.v[c.key]]; l[i] = v; store.set(c.key, l); };
+        const s = el('input', { type: 'color', value: col, title: 'Click to change' });
+        const h = hexField(setAt, () => store.commit(), () => store.v[c.key][i]); h.value = col;
+        s.oninput = () => { h.value = s.value; setAt(s.value); };
         s.onchange = () => store.commit();
-        s.oncontextmenu = e => { e.preventDefault(); const l = [...store.v[c.key]]; if (l.length > 1) { l.splice(i, 1); commit(l); } };
-        wrap.append(s);
+        const rm = el('button', { className: 'rm', textContent: '×', title: 'Remove this colour', disabled: list.length < 2, onclick: () => { const l = [...store.v[c.key]]; if (l.length > 1) { l.splice(i, 1); commit(l); } } });
+        wrap.append(el('span', { className: 'sw' }, s, h, rm));
       });
       wrap.append(el('button', { textContent: '+', title: 'Add a colour', onclick: () => { const l = [...store.v[c.key]]; l.push(l[l.length - 1] ?? '#2d36ff'); commit(l); } }), load);
     };
